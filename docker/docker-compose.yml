@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  # Error Tracking API
+  error-tracker-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: error-tracker-api
+    ports:
+      - "8080:8080"
+    volumes:
+      # Mount database for persistence
+      - ../errors.db:/app/errors.db
+      # Mount for development
+      - ../error_tracker.py:/app/error_tracker.py
+    environment:
+      - DB_PATH=/app/errors.db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Web UI (optional - to be implemented)
+  # error-tracker-web:
+  #   build: ./web
+  #   ports:
+  #     - "3000:3000"
+  #   depends_on:
+  #     - error-tracker-api
+  #   environment:
+  #     - API_URL=http://error-tracker-api:8080
+
+networks:
+  default:
+    name: error-tracker-network

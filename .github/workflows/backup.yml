@@ -1,0 +1,54 @@
+name: Backup Database
+
+on:
+  schedule:
+    # Run every Sunday at midnight UTC
+    - cron: '0 0 * * 0'
+  workflow_dispatch:  # Allow manual trigger
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for proper backups
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Create backup directory
+        run: mkdir -p backups
+
+      - name: Create timestamped backup
+        run: |
+          DATE=$(date +%Y%m%d_%H%M%S)
+          cp errors.db "backups/errors_${DATE}.db"
+          echo "BACKUP_FILE=errors_${DATE}.db" >> $GITHUB_ENV
+
+      - name: Verify backup integrity
+        run: |
+          sqlite3 "backups/${{ env.BACKUP_FILE }}" "PRAGMA integrity_check;"
+
+      - name: Get database stats
+        run: |
+          echo "## Database Statistics" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          python3 error_tracker.py stats >> $GITHUB_STEP_SUMMARY
+
+      - name: Compress old backups (keep last 10)
+        run: |
+          cd backups
+          ls -t errors_*.db | tail -n +11 | xargs -r gzip
+
+      - name: Commit and push backup
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add backups/
+          git commit -m "Auto-backup: $(date '+%Y-%m-%d %H:%M:%S')" || echo "No changes to commit"
+          git push

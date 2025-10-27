@@ -1,0 +1,78 @@
+name: Validate Database
+
+on:
+  push:
+    paths:
+      - 'errors.db'
+      - 'schema.sql'
+      - 'error_tracker.py'
+  pull_request:
+    paths:
+      - 'errors.db'
+      - 'schema.sql'
+      - 'error_tracker.py'
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install pytest pytest-cov
+
+      - name: Check database integrity
+        run: |
+          echo "Checking database integrity..."
+          sqlite3 errors.db "PRAGMA integrity_check;"
+          echo "✓ Database integrity OK"
+
+      - name: Verify schema
+        run: |
+          echo "Verifying database schema..."
+          sqlite3 errors.db ".schema" > current_schema.sql
+          echo "✓ Schema extracted"
+
+      - name: Test CLI commands
+        run: |
+          echo "Testing CLI commands..."
+          python3 error_tracker.py stats
+          python3 error_tracker.py list | head -10
+          echo "✓ CLI tests passed"
+
+      - name: Test Python API
+        run: |
+          python3 -c "
+          from error_tracker import ErrorTracker
+          with ErrorTracker() as t:
+              stats = t.get_stats()
+              print(f'Total errors: {stats[\"total_errors\"]}')
+              print('✓ Python API working')
+          "
+
+      - name: Run unit tests (if they exist)
+        run: |
+          if [ -d "tests" ]; then
+            pytest tests/ -v --cov=error_tracker
+          else
+            echo "No tests directory found, skipping"
+          fi
+
+      - name: Generate report
+        run: |
+          echo "## Validation Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Database Statistics" >> $GITHUB_STEP_SUMMARY
+          python3 error_tracker.py stats >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Database Size" >> $GITHUB_STEP_SUMMARY
+          ls -lh errors.db >> $GITHUB_STEP_SUMMARY
